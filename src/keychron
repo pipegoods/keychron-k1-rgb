@@ -89,7 +89,7 @@ def run(data=None, slow=False):
     if result.returncode:
         raise RuntimeError(
             {
-                3: "Se necesita un único K1 USB compatible.",
+                3: "Se necesita un único Keychron USB compatible.",
                 5: "Interfaz ocupada por Karabiner.",
                 7: "Error de transferencia HID.",
             }.get(result.returncode, "No se pudo abrir el K1."),
@@ -100,7 +100,7 @@ def run(data=None, slow=False):
 
 def read():
     try:
-        return validate(run())
+        return validate(run(slow=True))
     except (RuntimeError, ValueError) as exc:
         if isinstance(exc, RuntimeError) and exc.args[-1] != 7:
             raise
@@ -160,6 +160,12 @@ def session():
             )
 
 
+def check_action(action):
+    # USB identifies the affected K4 as K1-Keyboard. Do not rely on its name.
+    if action not in ("init", "status", "restore"):
+        raise ValueError("Escritura RGB bloqueada: formato de memoria K4 incompatible.")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="K1 USB experimental. Verifica memoria, no la luz visible."
@@ -173,7 +179,7 @@ def main():
     sub.add_parser("init", help="Crear el respaldo LED local sin cambiar el color")
     sub.add_parser("status")
     sub.add_parser("restore", help="Recupera la memoria LED original")
-    sub.add_parser("undo", help="Recupera la memoria anterior al último cambio")
+    sub.add_parser("undo", help="Bloqueado por seguridad")
     sub.add_parser("color").add_argument("color", type=rgb)
     sub.add_parser("brightness").add_argument(
         "percent", type=int, choices=range(101), metavar="0..100"
@@ -186,6 +192,7 @@ def main():
     fx.add_argument("speed", type=int)
     fx.add_argument("direction", type=int)
     args = parser.parse_args()
+    check_action(args.action)
     with (ROOT / "lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if args.karabiner:
@@ -206,44 +213,12 @@ def main():
             atomic(cache, current)
             if args.action == "status":
                 print(
-                    f"K1 USB · bloque activo {current[-64]} · RGB almacenado #{current[-63:-60].hex()} · nivel experimental: {current[-55]}/15 · sin lectura óptica"
+                    f"Keychron USB · {len(current)} bytes · bloque {current[-64]} · brillo y color sin confirmar"
                 )
                 return
-            if args.action == "restore":
-                target = validate(BASE)
-            elif args.action == "undo":
-                target = validate((ROOT / "previous.bin").read_bytes())
-            elif args.action == "effect":
-                target = validate(
-                    effect(
-                        current,
-                        args.mode,
-                        args.rgb,
-                        args.multi,
-                        args.level,
-                        args.speed,
-                        args.direction,
-                    )
-                )
-            elif args.action == "color":
-                target = static(
-                    current, args.color, round((current[-55] or 15) * 100 / 15)
-                )
-            else:
-                if current == BASE:
-                    raise ValueError("Selecciona primero un efecto.")
-                v = describe(current)
-                target = validate(
-                    effect(
-                        current,
-                        v["mode"],
-                        current[-63:-60],
-                        v["multi"],
-                        round(args.percent * 15 / 100),
-                        v["speed"],
-                        v["direction"],
-                    )
-                )
+            if args.action != "restore":
+                raise ValueError("Acción bloqueada")
+            target = check_layout(BASE)
             if target == current:
                 print("La memoria ya contiene estos datos.")
                 return
@@ -258,11 +233,7 @@ def main():
                     if read() != target:
                         raise ValueError("La lectura no coincide.")
             except (Exception, KeyboardInterrupt):
-                run(current, slow=True)
-                time.sleep(0.65)
-                if read() != current:
-                    raise ValueError("No se pudo verificar la recuperación.")
-                print("Se recuperó la memoria anterior.", file=sys.stderr)
+                print("Restauración sin verificar. No se reescribirá el estado previo.", file=sys.stderr)
                 raise
             atomic(cache, target)
             print("1152 bytes verificados. Falta confirmar el resultado visible.")

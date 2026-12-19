@@ -21,7 +21,7 @@ PY
 chmod +x hid
 cli="$tmp/.local/bin/k1-rgb"
 menu="$tmp/plugins/k1rgb.1m.sh"
-"$menu" | grep 'init'
+python3 -c 'import menu; menu.bluetooth_menu=lambda:False; menu.menu()' | grep 'init'
 if "$cli" color red; then exit 1; fi
 dd if=/dev/zero of=mock.bin bs=1152 count=1 2>/dev/null
 if "$cli" init; then exit 1; fi
@@ -37,12 +37,22 @@ Path("mock.bin").write_bytes(data)
 PY
 "$cli" init
 cp baseline.bin reference.bin
-"$cli" color green
-"$cli" init
-cmp reference.bin baseline.bin
-"$menu" mode 7
-"$menu" | grep 'Respiración · #00FF00'
-"$cli" undo
+for action in "color green" "brightness 5" "effect 9 ff0000 1 15 15 0" "undo"; do
+    if "$cli" $action; then exit 1; fi
+    cmp mock.bin reference.bin
+done
+if "$menu" mode 7; then exit 1; fi
+cmp mock.bin reference.bin
+"$cli" status
+python3 - <<'PYTHON'
+import runpy
+from pathlib import Path
+k = runpy.run_path("keychron")
+base = Path("reference.bin").read_bytes()
+bad = k["effect"](base, 9, bytes.fromhex("ff0000"), True, 15, 15, 0)
+assert base[128] == 3 and bad[128] == 9
+Path("mock.bin").write_bytes(bad)
+PYTHON
 "$cli" restore
 cmp mock.bin reference.bin
 cp "$OLDPWD"/tests/test*.py .

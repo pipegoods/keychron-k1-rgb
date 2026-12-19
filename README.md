@@ -1,14 +1,17 @@
-# Keychron K1 RGB for macOS
+# Keychron RGB diagnostics for macOS
+
+> [!WARNING]
+> **Stop using v0.1.0.** [Upgrade and recovery](#recovery). The tested keyboard reports K1-Keyboard over USB and Keychron K4 over Bluetooth. After effect writes it stopped responding on mode changes. Restoring the original LED backup and powering off for 10 seconds recovered typing and pairing. Avoid effect writes on this model pending investigation.
 
 [![macOS tests](https://github.com/pipegoods/keychron-k1-rgb/actions/workflows/ci.yml/badge.svg)](https://github.com/pipegoods/keychron-k1-rgb/actions/workflows/ci.yml)
 
-Set the color, brightness and built-in lighting effects of a **wired Keychron K1 RGB** from Terminal or a [SwiftBar](https://github.com/swiftbar/SwiftBar) menu. The interface is in Spanish. [Instrucciones en español](README.es.md) · [Effect guide](src/GUIA.txt)
+SwiftBar shows the connection and physical lighting shortcuts. USB supports backup, inspection and recovery. Color, brightness, effect and undo commands are blocked before opening HID. [Instrucciones en español](README.es.md) · [K4 findings](K4.md)
 
 > Experimental, independent project. Sends USB HID reports to the keyboard’s LED storage. Changes can persist. Back up first and keep the keyboard connected during writes. This tool does not flash firmware.
 
 ## Check your keyboard
 
-Tested on one Apple Silicon Mac and one K1 RGB over USB. The helper requires exactly one matching interface.
+Tested on one Apple Silicon Mac with a K4 identifying as K1-Keyboard over USB. The helper requires exactly one matching interface.
 
 | Property | Required value |
 | --- | --- |
@@ -39,27 +42,6 @@ Initialization reads the LED area twice and saves a local baseline only when bot
 
 **Karabiner-Elements users.** If the keyboard is busy, close Karabiner or run `k1-rgb --karabiner init` to opt in persistently. During exclusive access the tool backs up the current JSON, temporarily ignores this K1 in the selected profile, then restores the file unless it changed externally. Avoid concurrent edits. See [recovery](#recovery) before enabling this option.
 
-## Examples
-
-```sh
-k1-rgb color red
-k1-rgb color '#00ff00'
-k1-rgb brightness 80
-k1-rgb effect 7 ff0000 0 15 7 0
-k1-rgb undo
-```
-
-The effect arguments are mode, RGB hex, multicolor (0 or 1), brightness (0–15), speed (0–15), direction. The example selects breathing red. Use 0 for direction unless specified below. Brightness 0 turns off the light. Use a fixed color before adjusting brightness from an untouched backup.
-
-| IDs in order | Effects |
-| --- | --- |
-| 1–5 | Solid, key light-up, key dim, sparkle, rain |
-| 6–10 | Random colors, breathing, spectrum cycle, rings, vertical gradient |
-| 11–15 | Rainbow wave, edges, horizontal key lines, diagonal key lines, ripples |
-| 16–19 | Sequence, wave, diagonal lines, back and forth |
-
-Modes 6 and 8 require multicolor. Mode 10 accepts up (2) or down (3). Modes 11, 16 and 19 accept left (0) or right (1). Solid red, solid green and red breathing were visually confirmed. Other combinations are experimental. USB readback verifies bytes only. Physical lighting keys can change what you see independently.
-
 ## Optional menu bar
 
 Install SwiftBar, select a plugin folder in its preferences, then run the installer again with that existing folder as its argument. For example, if you chose `~/SwiftBar`:
@@ -68,11 +50,16 @@ Install SwiftBar, select a plugin folder in its preferences, then run the instal
 ./install.sh "$HOME/SwiftBar"
 ```
 
-Look for the keyboard icon. **Color** opens presets and a macOS picker. **Brillo** controls brightness. **Velocidad** and **Dirección** appear for supported effects. **Deshacer** restores the previous write. Refreshes use cached data. Choose **Leer memoria USB** to query the keyboard.
+Open the keyboard icon to check the connection. USB readings are cached until manually refreshed.
 
 ## Recovery
 
-- `k1-rgb undo` swaps the last two states. `k1-rgb restore` writes your initial LED backup. If dark, try F6 or Fn + the lighting key. [Keychron shortcuts](https://www.keychron.com/blogs/news/k1-key-combinations)
+1. Stop using the old CLI and menu. Keep your original `~/.local/share/k1-rgb/baseline.bin`. Updating Git alone does not update installed copies. From the updated main branch or v0.1.1 source, rerun `./install.sh` with the same SwiftBar folder if used. Refresh SwiftBar.
+2. If typing and pairing work, skip restoration. Otherwise use USB and only the original backup made before the issue on this exact device. If missing, stop and contact Keychron. Never create a new backup as a substitute.
+3. Run `k1-rgb restore` once. Wait for verification before disconnecting. If verification fails, stop and seek support. After success, switch off for ten seconds, then test USB and Bluetooth.
+4. On the affected K4, lighting recovered after a factory reset and re-pairing. A reset can clear settings and pairings. Check the exact model manual first. The cause is still under investigation.
+
+- Only use `k1-rgb restore` with the original backup of this keyboard. Keep USB connected until verification finishes. [K4 physical shortcuts](https://www.keychron.com/blogs/news/k4-key-combinations)
 - Retry a flaky read with `K1_SLOW=1 k1-rgb status`. If validation fails, stop writing and report the error. Never import someone else’s backup.
 - State lives in `~/.local/share/k1-rgb`. After a forced interruption, compare `karabiner-before.json` there with `~/.config/karabiner/karabiner.json` before recovering any changes. Delete the local `karabiner-opt-in` marker to opt out.
 - To update, pull the new source and rerun the same installer. To uninstall, remove the installed `k1rgb.1m.sh` from SwiftBar and the `~/.local/bin/k1-rgb` symlink. Keep the state directory until you have secured the backup. Revoke unused permissions.

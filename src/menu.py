@@ -83,29 +83,9 @@ def request(v, action, value):
 
 
 def perform(action, value=""):
-    if action in ("status", "undo", "restore"):
-        args = [action]
-    else:
-        v = state()
-        if action == "pick":
-            initial = ",".join(str(x * 257) for x in bytes.fromhex(v["color"]))
-            pick = subprocess.run(
-                [
-                    "/usr/bin/osascript",
-                    "-e",
-                    "choose color default color {" + initial + "}",
-                ],
-                text=True,
-                capture_output=True,
-            )
-            if pick.returncode:
-                if "-128" in pick.stderr:
-                    return
-                raise ValueError("No se pudo abrir el selector de color.")
-            value = bytes(round(int(x) / 257) for x in pick.stdout.split(",")).hex()
-            action = "color"
-        args = request(v, action, value)
-
+    if action not in ("status", "restore"):
+        raise ValueError("Efectos bloqueados para proteger el arranque del K4")
+    args = [action]
     # A refresh on slow operations only, with no additional USB reads.
     def notify():
         subprocess.run(["/usr/bin/open", "-g", "swiftbar://refreshplugin?name=k1rgb"])
@@ -144,105 +124,76 @@ def item(label, action, value="", icon="", selected=False, depth=0, swatch=""):
     print(f"{prefix}{label} | {params}")
 
 
+def connection(devices):
+    wireless = None
+    for device in devices:
+        name = str(device.get("Product", "")).strip().lower()
+        bus = device.get("Transport") or ""
+        if bus == "USB" and name == "k1-keyboard":
+            return "USB"
+        if bus.startswith("Bluetooth") and name == "keychron k4":
+            wireless = "K4"
+        if bus.startswith("Bluetooth") and name in {
+            "keychron k1", "k1-keyboard", "keychron k1 keyboard", "keychron k1 rgb"
+        }:
+            wireless = wireless or "K1"
+    return wireless or "offline"
+
+
+def bluetooth_menu():
+    import plistlib
+
+    try:
+        raw = subprocess.check_output(
+            ["/usr/sbin/ioreg", "-r", "-c", "IOHIDDevice", "-d", "1", "-a"],
+            timeout=3,
+        )
+        bus = connection(plistlib.loads(raw))
+    except (OSError, subprocess.SubprocessError, ValueError, plistlib.InvalidFileException):
+        bus = "unknown"
+    if bus == "USB":
+        return False
+    print("| sfimage=keyboard")
+    print("---")
+    if bus in ("K1", "K4"):
+        print(f"Keychron {bus} · Bluetooth")
+        print("RGB desde el teclado | color=gray")
+        if bus == "K4":
+            print("F6 o Fn + F6   Subir brillo del teclado")
+        print("Fn + ← / →   Cambiar color")
+        print("Fn + tecla de luz   Encender o apagar")
+        print("Control RGB por Bluetooth aún no disponible | color=gray")
+        if bus == "K4":
+            print("Guía del K4 | href=https://www.keychron.com/blogs/news/k4-key-combinations")
+    elif bus == "unknown":
+        print("No se pudo consultar la conexión")
+    else:
+        print("Keychron · Sin conexión")
+        print("Pon el selector en BT y mantén Fn + 1 durante 3 s")
+    print("Abrir Bluetooth… | href=x-apple.systempreferences:com.apple.BluetoothSettings")
+    print("Actualizar conexión | refresh=true")
+    return True
+
+
 def menu():
+    if os.getenv("SWIFTBAR") and (ROOT / "swiftbar-live").exists():
+        (ROOT / "swiftbar-live").touch()
+    if bluetooth_menu():
+        return
+    print("| sfimage=keyboard")
+    print("---")
+    print("Keychron · USB")
+    print("Efectos bloqueados para proteger el arranque del K4 | color=orange")
+    if ERROR.exists():
+        print(ERROR.read_text().replace("|", " ").replace("\n", " ") + " | color=gray")
     if not (ROOT / "baseline.bin").exists():
-        print("| sfimage=keyboard")
-        print("---")
         print("Ejecuta ~/.local/bin/k1-rgb init en Terminal")
         return
-    with (ROOT / "lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("| sfimage=hourglass")
-            print("---")
-            print("Aplicando ajuste del K1… | color=gray")
-            return
-    if ERROR.exists() or not CACHE.exists():
-        print("| sfimage=exclamationmark.triangle sfcolor=#ff9900")
-        print("---")
-        if ERROR.exists():
-            print(ERROR.read_text().replace("|", " ") + " | color=gray")
-        if ERROR.exists() and "No se pudo abrir el K1." in ERROR.read_text():
-            print(
-                "Abrir Monitorización de entrada… | href=x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
-            )
-        item("Volver a leer por USB", "status", icon="arrow.clockwise")
-        if not CACHE.exists():
-            return
-        print("---")
-    v = state()
-    m, c, level = v["mode"], v["color"], v["level"]
-    if not ERROR.exists():
-        print(
-            "| sfimage=keyboard"
-            + (
-                " sfcolor=#" + c
-                if level and not v["multi"] and not v.get("original") and c != "000000"
-                else ""
-            )
-        )
-        print("---")
-    title = (
-        "Memoria original"
-        if v.get("original")
-        else NAMES[m]
-        + " · "
-        + ("Multicolor" if v["multi"] else "#" + c.upper())
-        + f" · {round(level * 100 / 15)}%"
-    )
-    print("Keychron K1   ·   Última lectura USB | size=13")
-    print(title + " | color=gray size=12")
-    print("---")
-    item("Apagar" if level else "Encender", "level", 0 if level else 15, "power")
-    print("Color | sfimage=paintpalette")
-    item("Elegir color…", "pick", icon="eyedropper", depth=1)
-    item("Multicolor", "multi", selected=v["multi"], depth=1, icon="rainbow")
-    print("-----")
-    if m in MULTI:
-        print("--Elegir un color activa el modo fijo | color=gray")
-    for label, h in PALETTE.items():
-        item(label, "color", h, "circle.fill", h == c and not v["multi"], 1, h)
-    print("Brillo | sfimage=sun.max")
-    for n in range(15, 0, -1):
-        item(f"{round(n * 100 / 15)} %", "level", n, selected=n == level, depth=1)
-    print("---")
-    item("Color fijo", "mode", 1, "lightbulb", m == 1 and not v["multi"])
-    item("Respiración", "mode", 7, "wind", m == 7)
-    print("Animaciones en prueba | color=gray size=12")
-    for group, modes in GROUPS.items():
-        print(group + " | sfimage=waveform")
-        for n in modes:
-            item(NAMES[n], "mode", n, selected=m == n, depth=1)
-    if m != 1:
-        print("Velocidad | sfimage=speedometer")
-        for n in range(16):
-            item(f"Nivel {n}", "speed", n, selected=v["speed"] == n, depth=1)
-    if m in DIRECTIONS:
-        print("Dirección | sfimage=arrow.up.left.and.arrow.down.right")
-        for n in DIRECTIONS[m]:
-            item(ARROWS[n], "dir", n, selected=n == v["direction"], depth=1)
-    print("---")
-    item("Deshacer último cambio", "undo", icon="arrow.uturn.backward")
     item("Leer memoria USB", "status", icon="arrow.clockwise")
-    print("Ayuda y recuperación | sfimage=questionmark.circle")
-    for line in [
-        "F5 / F6 · Bajar / subir brillo",
-        "Fn + ← / → · Color",
-        "Fn + − / = · Velocidad",
-        "Fn + luz · Encender / apagar",
-        "Fn + L + luz · Bloquear efecto (3 s)",
-        "El menú muestra la última lectura USB",
-    ]:
-        print("--" + line + " | color=gray")
-    print(
-        "--Guía de efectos y combinaciones | bash=/usr/bin/open param1=-a param2=TextEdit param3="
-        + str(ROOT / "GUIA.txt")
-        + " terminal=false"
-    )
-    print(
-        "--Guía del K1 | href=https://www.keychron.com/blogs/news/k1-key-combinations"
-    )
+    if CACHE.exists():
+        same = CACHE.read_bytes() == (ROOT / "baseline.bin").read_bytes()
+        print("Última lectura USB · " + ("Coincide con el respaldo" if same else "Difiere del respaldo"))
+    print("Recuperación")
     item("Restaurar memoria original", "restore", depth=1)
 
 

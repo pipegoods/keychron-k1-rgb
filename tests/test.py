@@ -34,18 +34,18 @@ class K1(unittest.TestCase):
             patch.dict(
                 k["main"].__globals__,
                 dict(
-                    session=lambda: contextlib.nullcontext(base),
-                    read=Mock(side_effect=[base, base, base, base]),
+                    session=lambda: contextlib.nullcontext(green),
+                    read=Mock(side_effect=[green, green, green]),
                     atomic=Mock(),
                     run=run,
                 ),
             ),
-            patch("sys.argv", ["keychron", "color", "green"]),
+            patch("sys.argv", ["keychron", "restore"]),
             patch("time.sleep"),
         ):
             with self.assertRaises(ValueError):
                 k["main"]()
-        self.assertEqual([v.args[0] for v in run.call_args_list], [green, base])
+        self.assertEqual([v.args[0] for v in run.call_args_list], [base])
 
     def test_busy_retry(self):
         from unittest.mock import Mock, patch
@@ -58,13 +58,16 @@ class K1(unittest.TestCase):
             self.assertEqual(k["released"](), base)
         self.assertEqual(read.call_count, 2)
 
-    def test_invalid_fast_read(self):
+    def test_shifted_read(self):
         from unittest.mock import Mock, patch
 
-        run = Mock(side_effect=[b"bad", base])
+        shifted = bytes.fromhex("041200010000000012") + bytes(55) + base[:-64]
+        run = Mock(side_effect=[shifted, base])
         with patch.dict(k["read"].__globals__, dict(run=run)):
             self.assertEqual(k["read"](), base)
-        run.assert_called_with(slow=True)
+        self.assertEqual(run.call_count, 2)
+        for attempt in run.call_args_list:
+            self.assertEqual(attempt.kwargs, {"slow": True})
 
 
 unittest.main()

@@ -1,10 +1,13 @@
-# Keychron K1 RGB para macOS
+# Diagnóstico RGB de Keychron para macOS
 
-Controla el color, brillo y efectos del teclado completo desde Terminal o SwiftBar. Proyecto independiente y experimental. Probado en un K1 RGB por USB con nombre `K1-Keyboard`, identificador `05ac:024f` y versión HID 278. [Compatibilidad exacta](README.md#check-your-keyboard).
+> [!WARNING]
+> **Deja de usar v0.1.0.** [Actualización y recuperación](#recuperación). El teclado probado se identifica como K1-Keyboard por USB y Keychron K4 por Bluetooth. Tras escribir efectos dejó de responder al cambiar de modo. Restaurar la copia RGB original y apagar 10 segundos recuperó escritura y Bluetooth. Evita escribir efectos en este modelo hasta aclarar la causa.
+
+SwiftBar muestra la conexión y los atajos físicos. Por USB puedes respaldar, consultar y restaurar la memoria. [Investigación del K4](K4.md).
 
 ## Instalación
 
-Necesitas Git, Python 3.9 o superior y las herramientas de Apple que instala `xcode-select --install`. Conecta un solo K1 por USB.
+Necesitas Git, Python 3.9 o superior y las herramientas de Apple que instala `xcode-select --install`. Conecta un solo teclado compatible por USB.
 
 ```sh
 git clone https://github.com/pipegoods/keychron-k1-rgb.git
@@ -21,13 +24,13 @@ Si Karabiner tiene ocupado el teclado, puedes cerrarlo o ejecutar `k1-rgb --kara
 
 ## Uso
 
-```sh
-k1-rgb color rojo
-k1-rgb color '#00ff00'
-k1-rgb brightness 80
-k1-rgb effect 7 ff0000 0 15 7 0
-```
+Para instalar el menú pasa la carpeta de complementos de SwiftBar a `./install.sh`. Abre el icono del teclado para comprobar la conexión. La lectura USB se actualiza manualmente.
 
-Para el menú, elige una carpeta de complementos en SwiftBar y pasa esa carpeta a `./install.sh`. Por ejemplo, `./install.sh "$HOME/SwiftBar"` si es la que elegiste. Abre el icono del teclado y consulta la [guía de efectos](src/GUIA.txt).
+Los comandos de color, brillo, efectos y deshacer están bloqueados. Usa `k1-rgb restore` solo con el respaldo original de ese mismo teclado. Mantén el cable conectado hasta que termine la verificación.
 
-Se confirmaron visualmente rojo y verde fijos y respiración roja. Las demás combinaciones son experimentales. Usa `k1-rgb undo` para deshacer o `k1-rgb restore` para recuperar el respaldo inicial. Si queda oscuro, sube el brillo con F6. El programa no modifica el firmware.
+## Recuperación
+
+1. Deja de usar el menú y la CLI anteriores. Conserva el archivo original `~/.local/share/k1-rgb/baseline.bin`. Actualizar Git por sí solo no reemplaza el programa instalado. Desde main actualizado o v0.1.1 ejecuta otra vez `./install.sh` con la misma carpeta de SwiftBar si la usabas. Actualiza el menú.
+2. Si puedes escribir y emparejar, evita restaurar. En caso contrario, conecta por USB únicamente el teclado afectado. Si falta su respaldo previo al fallo, detente y contacta a Keychron. Crear uno nuevo no recupera el original.
+3. Ejecuta `k1-rgb restore` una vez y espera la verificación sin desconectar. Si falla, detente y solicita soporte. Si termina correctamente, apaga diez segundos y prueba USB y Bluetooth.
+4. En el K4 afectado, la luz volvió tras restablecerlo de fábrica y emparejarlo de nuevo. Consulta el manual de tu versión porque el reinicio puede borrar ajustes y emparejamientos. La causa sigue en investigación.
