@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+dir="$HOME/.local/share/k1-rgb"
+exec "$(cat "$dir/python-path")" "$dir/keychron" "$@"

@@ -1,0 +1,44 @@
+KEYCHRON K1   /   RGB POR USB
+
+Abre el icono de teclado en SwiftBar. El encabezado muestra la última lectura USB. Los cambios suelen tardar medio segundo. Si eliges varios seguidos se aplican en orden. Si el teclado se desconecta, vuelve a conectarlo y selecciona Leer memoria USB. Los botones físicos del K1 pueden cambiar la luz sin actualizar esa memoria.
+
+COLOR Y BRILLO
+Elige Color fijo y luego Color. El selector de macOS admite valores personalizados. Hay 15 colores rápidos y una opción multicolor. Brillo ofrece 15 niveles y Apagar usa el nivel cero. Encender vuelve al máximo.
+El color se aplica al teclado completo. Los efectos reactivos los ejecuta el teclado. El menú no registra pulsaciones.
+
+EFECTOS
+Confirmados visualmente en este teclado: fijo rojo y verde, y Respiración en rojo. La prueba de Respiración usó brillo 15 y velocidad 7. Los demás efectos y parámetros provienen de OpenRGB y pueden variar en este modelo.
+
+Suaves
+• Respiración. El brillo sube y baja.
+• Ciclo de espectro. Transición multicolor automática.
+• Anillos. Degradado circular.
+• Degradado vertical. Dirección arriba o abajo.
+• Onda arcoíris. Dirección izquierda o derecha.
+
+Al escribir
+• Iluminar al pulsar o atenuar al pulsar. Cambia la luz en la tecla pulsada.
+• Líneas horizontales o diagonales al pulsar. Extiende la reacción por el teclado.
+• Ondas al pulsar. La reacción se propaga desde la pulsación.
+
+Movimiento
+• Destellos, lluvia, colores aleatorios, bordes, secuencia, ola, líneas diagonales y vaivén.
+• Secuencia y vaivén admiten izquierda o derecha.
+
+COMBINACIONES
+Velocidad aparece con las animaciones y ofrece niveles de 0 a 15. Dirección solo aparece si el efecto la admite. Colores aleatorios y Ciclo de espectro usan multicolor. Elegir un tono individual en esos dos modos pasa a fijo. Para los demás, elige el efecto y después un color o Multicolor.
+
+Ejemplos para probar
+• Respiración + rojo + brillo 100 % + velocidad 7.
+• Onda arcoíris + Multicolor + dirección derecha.
+• Ondas al pulsar + cian + brillo 60 %.
+
+RECUPERACIÓN
+Deshacer recupera la última memoria anterior a una escritura. Si un efecto no responde, elige Color fijo, Rojo y brillo 100 %. Restaurar memoria original vuelve al respaldo local previo a las pruebas, sin restablecer el firmware. Si el teclado queda oscuro, pulsa F6 sin Fn.
+
+Con --karabiner las lecturas y escrituras liberan brevemente el K1 de Karabiner. El refresco periódico solo lee un archivo local. No edites Karabiner mientras se aplica un cambio.
+
+Referencias
+https://www.keychron.com/blogs/news/k1-key-combinations
+https://github.com/CalcProgrammer1/OpenRGB/tree/master/Controllers/KeychronKeyboardController
+https://github.com/swiftbar/SwiftBar

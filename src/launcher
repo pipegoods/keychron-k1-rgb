@@ -1,0 +1,7 @@
+#!/bin/sh
+# <swiftbar.title>Keychron K1 RGB</swiftbar.title>
+# <swiftbar.hideRunInTerminal>true</swiftbar.hideRunInTerminal>
+# <swiftbar.hideLastUpdated>true</swiftbar.hideLastUpdated>
+set -eu
+dir="$HOME/.local/share/k1-rgb"
+exec "$(cat "$dir/python-path")" "$dir/menu.py" "$@"

@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+import argparse
+import contextlib
+import fcntl
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+from effects import NAMES, ORIGINAL, check_layout, describe, effect
+
+K = Path.home() / ".config/karabiner/karabiner.json"
+BASE = ORIGINAL
+COLORS = {
+    "red": "ff0000",
+    "green": "00ff00",
+    "blue": "0000ff",
+    "white": "ffffff",
+    "rojo": "ff0000",
+    "verde": "00ff00",
+    "azul": "0000ff",
+    "blanco": "ffffff",
+}
+
+
+def rgb(value):
+    value = COLORS.get(value.lower(), value.lstrip("#"))
+    if not re.fullmatch("[0-9A-Fa-f]{6}", value):
+        raise argparse.ArgumentTypeError("Usa un color o #RRGGBB")
+    return bytes.fromhex(value)
+
+
+def validate(data):
+    if BASE is None:
+        return check_layout(data)
+    if data == BASE:
+        return data
+    if len(data) != 1152:
+        raise ValueError("Tamaño LED desconocido")
+    v = describe(data)
+
+    def valid(source):
+        return data == effect(
+            source,
+            v["mode"],
+            data[-63:-60],
+            v["multi"],
+            v["level"],
+            v["speed"],
+            v["direction"],
+        )
+
+    source = bytearray(BASE)
+    source[1:4] = source[5:8] = data[1:4]
+    source[8:10] = data[8:10]
+    source[14:16] = bytes.fromhex("aa55")
+    if data[8] > 1 or data[9] > 15 or not (valid(BASE) or valid(source)):
+        raise ValueError("Formato de iluminación desconocido. Escritura bloqueada.")
+    return data
+
+
+def static(data, color, brightness=None):
+    validate(data)
+    level = round(brightness * 15 / 100) if brightness is not None else (data[9] or 15)
+    return validate(effect(data, 1, color, False, level, 0, 0))
+
+
+def atomic(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as t:
+        t.write(data)
+    os.replace(t.name, path)
+
+
+def run(data=None, slow=False):
+    result = subprocess.run(
+        [ROOT / "hid", "read" if data is None else "write"],
+        input=data,
+        stdout=subprocess.PIPE,
+        timeout=8,
+        env={**os.environ, "K1_SLOW": "1"} if slow else None,
+    )
+    if result.returncode:
+        raise RuntimeError(
+            {
+                3: "Se necesita un único K1 USB compatible.",
+                5: "Interfaz ocupada por Karabiner.",
+                7: "Error de transferencia HID.",
+            }.get(result.returncode, "No se pudo abrir el K1."),
+            result.returncode,
+        )
+    return result.stdout
+
+
+def read():
+    try:
+        return validate(run())
+    except (RuntimeError, ValueError) as exc:
+        if isinstance(exc, RuntimeError) and exc.args[-1] != 7:
+            raise
+        return validate(run(slow=True))
+
+
+def released():
+    deadline = time.monotonic() + 1.6
+    while True:
+        try:
+            return read()
+        except RuntimeError as exc:
+            if exc.args[-1] != 5 or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)
+
+
+@contextlib.contextmanager
+def session():
+    try:
+        current = read()
+    except RuntimeError as e:
+        if e.args[-1] != 5:
+            raise
+    else:
+        yield current
+        return
+    if not (ROOT / "karabiner-opt-in").exists():
+        raise ValueError(
+            "K1 ocupado. Si usas Karabiner, consulta la opción --karabiner del README."
+        )
+    path = K.resolve(strict=True)
+    old = path.read_bytes()
+    cfg = json.loads(old)
+    profile = next(p for p in cfg["profiles"] if p.get("selected"))
+    devices = profile.setdefault("devices", [])
+    ids = dict(is_keyboard=True, vendor_id=1452, product_id=591)
+    entry = next((d for d in devices if d.get("identifiers") == ids), None)
+    if entry is None:
+        entry = {"identifiers": ids}
+        devices.append(entry)
+    entry["ignore"] = True
+    temp = json.dumps(cfg, ensure_ascii=False, indent=2).encode()
+    atomic(ROOT / "karabiner-before.json", old)
+    if path.read_bytes() != old:
+        raise ValueError("Karabiner cambió durante la operación.")
+    try:
+        atomic(path, temp)
+        yield released()
+    finally:
+        if path.read_bytes() == temp:
+            atomic(path, old)
+        elif path.read_bytes() != old:
+            print(
+                "Karabiner cambió externamente. Revisa karabiner-before.json.",
+                file=sys.stderr,
+            )
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="K1 USB experimental. Verifica memoria, no la luz visible."
+    )
+    sub = parser.add_subparsers(dest="action", required=True)
+    parser.add_argument(
+        "--karabiner",
+        action="store_true",
+        help="Permitir liberar temporalmente el K1 en Karabiner",
+    )
+    sub.add_parser("init", help="Crear el respaldo LED local sin cambiar el color")
+    sub.add_parser("status")
+    sub.add_parser("restore", help="Recupera la memoria LED original")
+    sub.add_parser("undo", help="Recupera la memoria anterior al último cambio")
+    sub.add_parser("color").add_argument("color", type=rgb)
+    sub.add_parser("brightness").add_argument(
+        "percent", type=int, choices=range(101), metavar="0..100"
+    )
+    fx = sub.add_parser("effect")
+    fx.add_argument("mode", type=int, choices=NAMES)
+    fx.add_argument("rgb", type=rgb)
+    fx.add_argument("multi", type=int, choices=[0, 1])
+    fx.add_argument("level", type=int)
+    fx.add_argument("speed", type=int)
+    fx.add_argument("direction", type=int)
+    args = parser.parse_args()
+    with (ROOT / "lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if args.karabiner:
+            atomic(ROOT / "karabiner-opt-in", b"enabled")
+        if BASE is None and args.action != "init":
+            raise ValueError("Ejecuta k1-rgb init primero.")
+        with session() as current:
+            if args.action == "init":
+                if BASE is None:
+                    if read() != current:
+                        raise ValueError("Lecturas iniciales distintas")
+                    with (ROOT / "baseline.bin").open("xb") as backup:
+                        backup.write(current)
+                atomic(ROOT / "last-read.bin", current)
+                print("Respaldo local disponible. No se modificaron los LED.")
+                return
+            cache = ROOT / "last-read.bin"
+            atomic(cache, current)
+            if args.action == "status":
+                print(
+                    f"K1 USB · bloque activo {current[-64]} · RGB almacenado #{current[-63:-60].hex()} · nivel experimental: {current[-55]}/15 · sin lectura óptica"
+                )
+                return
+            if args.action == "restore":
+                target = validate(BASE)
+            elif args.action == "undo":
+                target = validate((ROOT / "previous.bin").read_bytes())
+            elif args.action == "effect":
+                target = validate(
+                    effect(
+                        current,
+                        args.mode,
+                        args.rgb,
+                        args.multi,
+                        args.level,
+                        args.speed,
+                        args.direction,
+                    )
+                )
+            elif args.action == "color":
+                target = static(
+                    current, args.color, round((current[-55] or 15) * 100 / 15)
+                )
+            else:
+                if current == BASE:
+                    raise ValueError("Selecciona primero un efecto.")
+                v = describe(current)
+                target = validate(
+                    effect(
+                        current,
+                        v["mode"],
+                        current[-63:-60],
+                        v["multi"],
+                        round(args.percent * 15 / 100),
+                        v["speed"],
+                        v["direction"],
+                    )
+                )
+            if target == current:
+                print("La memoria ya contiene estos datos.")
+                return
+            if read() != current:
+                raise ValueError("Lecturas inconsistentes. Escritura cancelada.")
+            atomic(ROOT / "previous.bin", current)
+            try:
+                run(target)
+                time.sleep(0.06)
+                if read() != target:
+                    time.sleep(0.35)
+                    if read() != target:
+                        raise ValueError("La lectura no coincide.")
+            except (Exception, KeyboardInterrupt):
+                run(current, slow=True)
+                time.sleep(0.65)
+                if read() != current:
+                    raise ValueError("No se pudo verificar la recuperación.")
+                print("Se recuperó la memoria anterior.", file=sys.stderr)
+                raise
+            atomic(cache, target)
+            print("1152 bytes verificados. Falta confirmar el resultado visible.")
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    try:
+        main()
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+        sys.exit(str(exc))
